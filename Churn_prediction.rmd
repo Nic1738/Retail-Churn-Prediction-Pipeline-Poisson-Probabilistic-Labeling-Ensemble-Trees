@@ -1,0 +1,52 @@
+---
+title: "Churn Prediction for an online retail store in the UK"
+author: "Nicolas K"
+date: "2026-03-01"
+output: html_document
+---
+
+```{r setup, include=FALSE, echo=FALSE}
+
+library(tidyverse)
+library(lubridate)
+
+```
+
+```{r}
+
+# 1. Load and Clean
+df <- read.csv("~/Desktop/Desktop/NK_Projects_R/Churn Prediction/Online Retail.csv") |> 
+  filter(!is.na(CustomerID), Quantity > 0, UnitPrice > 0) |> 
+  mutate(InvoiceDate = as.POSIXct(InvoiceDate, format="%m/%d/%Y %H:%M"))
+
+# 2. Feature Engineering (RFM + Poisson)
+
+snapshot_date <- max(df$InvoiceDate)
+
+customer_data <- df |> 
+  group_by(CustomerID) |> 
+  summarise(
+    Frequency = n_distinct(InvoiceNo),
+    Recency = as.numeric(difftime(snapshot_date, max(InvoiceDate), units="days")),
+    Monetary = sum(Quantity * UnitPrice),
+    Tenure = as.numeric(difftime(snapshot_date, min(InvoiceDate), units="days"))
+  ) |> 
+  
+  filter(Tenure > 0) # Avoid division by zero
+
+# 3. Poisson Logic
+# Lambda = average purchases per day
+# Probability of 0 purchases over 'Recency' days: P(X=0) = exp(-lambda * Recency)
+
+customer_data <- customer_data |> 
+  mutate(
+    lambda = Frequency / Tenure,
+    p_no_event = exp(-lambda * Recency),
+    target = ifelse(p_no_event <= 0.05, 1, 0) # 1 = Churn Risk
+  )
+
+# 4. Save for Python - Machine Learning task 
+
+write.csv(customer_data, "modelling_data.csv", row.names = FALSE)
+
+```
